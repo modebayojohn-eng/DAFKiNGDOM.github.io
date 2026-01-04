@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>DAFKINGDOM | Fixed 5</title>
+    <style>
+        :root { --orange: #ff8c00; --black: #000000; }
+        * { box-sizing: border-box; touch-action: none; -webkit-tap-highlight-color: transparent; }
+        body { 
+            background: var(--black); color: var(--orange); 
+            font-family: 'Arial Black', sans-serif; margin: 0; padding: 0;
+            overflow: hidden; height: 100vh; width: 100vw;
+        }
+        #header { height: 60px; display: flex; align-items: center; justify-content: center; background: #000; border-bottom: 3px solid var(--orange); }
+        #menu { height: calc(100vh - 60px); display: flex; flex-direction: column; gap: 10px; padding: 20px; justify-content: center; }
+        .game-card { background: #111; border: 2px solid var(--orange); border-radius: 12px; padding: 18px; text-align: center; font-weight: bold; cursor: pointer; }
+        #game-overlay { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: var(--black); display: none; flex-direction: column; z-index: 100; }
+        #game-canvas-container { flex-grow: 1; position: relative; background: #000; }
+        canvas { display: block; image-rendering: pixelated; }
+        .game-ui { position: absolute; top: 10px; width: 100%; text-align: center; font-size: 1.5rem; pointer-events: none; z-index: 5; font-weight: bold; }
+        .controls { height: 160px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; padding: 15px; background: #0a0a0a; border-top: 2px solid #222; }
+        .ctrl-btn { background: var(--orange); color: black; border: none; border-radius: 12px; font-size: 1.4rem; font-weight: bold; }
+        .close-btn { background: #222; color: #ff4444; border: none; padding: 10px; font-weight: bold; }
+    </style>
+</head>
+<body>
+
+<div id="header">DAFKINGDOM</div>
+
+<div id="menu">
+    <div class="game-card" onclick="launch(0)">SNAKE SPEED</div>
+    <div class="game-card" onclick="launch(1)">FALLING BLOCKS</div>
+    <div class="game-card" onclick="launch(2)">FLAPPY DAF</div>
+    <div class="game-card" onclick="launch(3)">MATH RUSH</div>
+    <div class="game-card" onclick="launch(4)">TAP CLICKER</div>
+</div>
+
+<div id="game-overlay">
+    <div id="game-canvas-container">
+        <div class="game-ui">SCORE: <span id="scoreVal">0</span></div>
+        <canvas id="mainCanvas"></canvas>
+    </div>
+    <div id="mobile-controls" class="controls"></div>
+    <button class="close-btn" onclick="exit()">EXIT</button>
+</div>
+
+<script>
+    const canvas = document.getElementById('mainCanvas');
+    const ctx = canvas.getContext('2d');
+    const scoreText = document.getElementById('scoreVal');
+    const ctrl = document.getElementById('mobile-controls');
+    let score = 0, active = false, loop, frames = 0;
+
+    // --- SFX System ---
+    const audio = new (window.AudioContext || window.webkitAudioContext)();
+    function playSfx(f, t, d) {
+        if(audio.state === 'suspended') audio.resume();
+        const o = audio.createOscillator(), g = audio.createGain();
+        o.type = t; o.frequency.setValueAtTime(f, audio.currentTime);
+        g.gain.setValueAtTime(0.1, audio.currentTime);
+        g.gain.exponentialRampToValueAtTime(0.0001, audio.currentTime + d);
+        o.connect(g); g.connect(audio.destination);
+        o.start(); o.stop(audio.currentTime + d);
+    }
+
+    function launch(id) {
+        document.getElementById('game-overlay').style.display = 'flex';
+        // Precise Canvas Scaling
+        const container = document.getElementById('game-canvas-container');
+        canvas.width = container.clientWidth;
+        canvas.height = container.clientHeight;
+        score = 0; scoreText.innerText = score;
+        active = true; frames = 0;
+        ctrl.innerHTML = '';
+        if(id === 0) runSnake();
+        if(id === 1) runBlocks();
+        if(id === 2) runFlappy();
+        if(id === 3) runMath();
+        if(id === 4) runClicker();
+    }
+
+    function exit() { active = false; cancelAnimationFrame(loop); document.getElementById('game-overlay').style.display = 'none'; }
+    function die() { active = false; playSfx(100, 'sawtooth', 0.4); alert("DAFKINGDOM OVER\nSCORE: " + score); exit(); }
+
+    // 1. SNAKE (Corrected Movement Logic)
+    function runSnake() {
+        let grid = 20, s = [{x:10,y:10}], d = {x:0,y:1}, nextD = {x:0,y:1}, f = {x:5,y:5}, last = 0;
+        ctrl.innerHTML = `<div></div><button class="ctrl-btn" id="up">↑</button><div></div>
+                          <button class="ctrl-btn" id="left">←</button><button class="ctrl-btn" id="down">↓</button><button class="ctrl-btn" id="right">→</button>`;
+        document.getElementById('up').onclick = () => { if(d.y === 0) nextD = {x:0,y:-1}; };
+        document.getElementById('down').onclick = () => { if(d.y === 0) nextD = {x:0,y:1}; };
+        document.getElementById('left').onclick = () => { if(d.x === 0) nextD = {x:-1,y:0}; };
+        document.getElementById('right').onclick = () => { if(d.x === 0) nextD = {x:1,y:0}; };
+
+        function g(t) {
+            if(!active) return;
+            if(t - last > 130) {
+                last = t; d = nextD;
+                let h = {x: s[0].x + d.x, y: s[0].y + d.y};
+                if(h.x<0||h.x>=grid||h.y<0||h.y>=grid) return die();
+                for(let p of s) if(h.x === p.x && h.y === p.y) return die();
+                s.unshift(h);
+                if(h.x === f.x && h.y === f.y) {
+                    score++; scoreText.innerText = score; playSfx(800, 'sine', 0.1);
+                    f = {x: Math.floor(Math.random()*grid), y: Math.floor(Math.random()*grid)};
+                } else s.pop();
+                ctx.fillStyle='black'; ctx.fillRect(0,0,canvas.width,canvas.height);
+                let sz = canvas.width/grid;
+                ctx.fillStyle='orange'; s.forEach(p=>ctx.fillRect(p.x*sz,p.y*sz,sz-1,sz-1));
+                ctx.fillStyle='red'; ctx.fillRect(f.x*sz,f.y*sz,sz-1,sz-1);
+            }
+            loop = requestAnimationFrame(g);
+        }
+        g(0);
+    }
+
+    // 2. BLOCKS (Fixed Hitboxes)
+    function runBlocks() {
+        let pw = 50, px = canvas.width/2 - pw/2, obs = [];
+        ctrl.innerHTML = `<button class="ctrl-btn" style="grid-column:1/2" id="l">←</button><div></div><button class="ctrl-btn" id="r">→</button>`;
+        document.getElementById('l').onclick = () => { px -= 40; if(px<0) px=0; };
+        document.getElementById('r').onclick = () => { px += 40; if(px>canvas.width-pw) px=canvas.width-pw; };
+
+        function g() {
+            if(!active) return;
+            ctx.fillStyle='black'; ctx.fillRect(0,0,canvas.width,canvas.height);
+            ctx.fillStyle='orange'; ctx.fillRect(px, canvas.height-60, pw, 40);
+            if(frames % 45 === 0) obs.push({x: Math.random()*(canvas.width-30), y: -30});
+            obs.forEach((o, i) => {
+                o.y += (4 + score/10); ctx.fillStyle='red'; ctx.fillRect(o.x, o.y, 30, 30);
+                if(o.y+30 > canvas.height-60 && o.x+30 > px && o.x < px+pw) die();
+                if(o.y > canvas.height) { obs.splice(i,1); score++; scoreText.innerText=score; playSfx(1000,'sine',0.05); }
+            });
+            frames++; loop = requestAnimationFrame(g);
+        }
+        g();
+    }
+
+    // 3. FLAPPY (Balanced Gravity)
+    function runFlappy() {
+        let y=canvas.height/2, v=0, pipes=[], pw=60, gap=160;
+        ctrl.innerHTML = `<button class="ctrl-btn" style="grid-column: span 3" onclick="v=-6; playSfx(400,'sine',0.1)">JUMP</button>`;
+        function g() {
+            if(!active) return;
+            v += 0.35; y += v;
+            ctx.fillStyle='black'; ctx.fillRect(0,0,canvas.width,canvas.height);
+            ctx.fillStyle='orange'; ctx.fillRect(40, y, 30, 30);
+            if(frames % 90 === 0) pipes.push({x: canvas.width, h: Math.random()*(canvas.height-gap-100)+50});
+            pipes.forEach((p, i) => {
+                p.x -= 3;
+                ctx.fillStyle='#333'; ctx.fillRect(p.x, 0, pw, p.h); 
+                ctx.fillRect(p.x, p.h+gap, pw, canvas.height);
+                if(p.x === 40) { score++; scoreText.innerText=score; playSfx(900,'sine',0.1); }
+                if(40+30 > p.x && 40 < p.x+pw && (y < p.h || y+30 > p.h+gap)) die();
+            });
+            if(y > canvas.height || y < 0) die();
+            frames++; loop = requestAnimationFrame(g);
+        }
+        g();
+    }
+
+    // 4. MATH RUSH (Bug-Free Buttons)
+    function runMath() {
+        let a, b, ans;
+        function next() {
+            a = Math.floor(Math.random()*12); b = Math.floor(Math.random()*12); ans = a+b;
+            let options = [ans, ans+1, ans-1].sort(()=>Math.random()-0.5);
+            ctrl.innerHTML = options.map(opt => `<button class="ctrl-btn" onclick="check(${opt})">${opt}</button>`).join('');
+        }
+        window.check = (v) => { if(v===ans){ score++; scoreText.innerText=score; playSfx(1200,'sine',0.1); next(); } else die(); };
+        next();
+        function g() {
+            if(!active) return;
+            ctx.fillStyle='black'; ctx.fillRect(0,0,canvas.width,canvas.height);
+            ctx.fillStyle='orange'; ctx.font="bold 45px monospace"; ctx.textAlign="center";
+            ctx.fillText(`${a} + ${b}`, canvas.width/2, canvas.height/2);
+            loop = requestAnimationFrame(g);
+        }
+        g();
+    }
+
+    // 5. CLICKER (Fixed Timer)
+    function runClicker() {
+        ctrl.innerHTML = `<button class="ctrl-btn" style="grid-column: span 3" id="tap">TAP FAST!</button>`;
+        document.getElementById('tap').onclick = () => { score++; scoreText.innerText=score; playSfx(1500,'sine',0.02); };
+        function g() {
+            if(!active) return;
+            ctx.fillStyle='black'; ctx.fillRect(0,0,canvas.width,canvas.height);
+            ctx.fillStyle='orange'; ctx.textAlign="center"; ctx.font="40px monospace";
+            let time = (10 - frames/60).toFixed(1);
+            ctx.fillText("TIME: " + time, canvas.width/2, canvas.height/2);
+            if(frames >= 600) { active=false; alert("TIME UP! SCORE: " + score); exit(); }
+            frames++; loop = requestAnimationFrame(g);
+        }
+        g();
+    }
+</script>
+</body>
+</html>
